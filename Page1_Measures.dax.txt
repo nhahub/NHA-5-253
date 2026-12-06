@@ -1,0 +1,135 @@
+// =====================================================================
+// Dollar Crisis Analysis Project - PAGE 1 (Executive Overview) MEASURES
+// Put ALL of these in the empty table  _Measures  (never in existing tables).
+// Prefix P1_ = Page 1. No calculated columns / tables, no Power Query change.
+// Column names are exactly the ones in the team's model.
+// =====================================================================
+
+// ---------- A) Exchange-rate KPIs (source: Fact_Monthly_FX) ----------
+P1_Official Rate = AVERAGE ( Fact_Monthly_FX[official_rate_egp_per_usd] )
+
+P1_Latest Rate =
+VAR d = MAX ( Fact_Monthly_FX[month_start] )
+RETURN CALCULATE ( MAX ( Fact_Monthly_FX[official_rate_egp_per_usd] ), Fact_Monthly_FX[month_start] = d )
+
+P1_Latest Date Label = "As of " & FORMAT ( MAX ( Fact_Monthly_FX[month_start] ), "mmm yyyy" )
+
+P1_Previous Rate =
+VAR dp = EDATE ( MAX ( Fact_Monthly_FX[month_start] ), -1 )
+RETURN CALCULATE ( MAX ( Fact_Monthly_FX[official_rate_egp_per_usd] ), ALL ( Dim_Date ), Fact_Monthly_FX[month_start] = dp )
+
+P1_MoM Latest = DIVIDE ( [P1_Latest Rate] - [P1_Previous Rate], [P1_Previous Rate] )
+
+P1_MoM Text =
+IF ( ISBLANK ( [P1_MoM Latest] ), "-",
+    IF ( [P1_MoM Latest] >= 0, "▲ ", "▼ " ) & FORMAT ( ABS ( [P1_MoM Latest] ), "0.0%" ) & " vs previous month" )
+
+// hex colour for conditional formatting (rate up = pound weaker = red)
+P1_MoM Color = IF ( [P1_MoM Latest] > 0, "#C0392B", "#2A9D8F" )
+
+P1_Peak Rate = CALCULATE ( MAX ( Fact_Monthly_FX[official_rate_egp_per_usd] ), ALL ( Dim_Date ) )
+
+P1_Peak Month =
+VAR pk = [P1_Peak Rate]
+RETURN "Peak in " & FORMAT (
+    CALCULATE ( MAX ( Fact_Monthly_FX[month_start] ), ALL ( Dim_Date ), Fact_Monthly_FX[official_rate_egp_per_usd] = pk ),
+    "mmm yyyy" )
+
+P1_First Rate =
+VAR d = MIN ( Fact_Monthly_FX[month_start] )
+RETURN CALCULATE ( MAX ( Fact_Monthly_FX[official_rate_egp_per_usd] ), Fact_Monthly_FX[month_start] = d )
+
+// pound's loss of value (e.g. 7.18 -> 50.75 = 85.9%)
+P1_Pound Value Loss % = 1 - DIVIDE ( [P1_First Rate], [P1_Latest Rate] )
+
+// dollar's rise in pounds (same move seen from the other side, e.g. +607%)
+P1_Dollar Rise % = DIVIDE ( [P1_Latest Rate] - [P1_First Rate], [P1_First Rate] )
+
+P1_Loss Caption =
+"Dollar up " & FORMAT ( [P1_Dollar Rise %], "0%" ) & " since " & FORMAT ( MIN ( Fact_Monthly_FX[month_start] ), "mmm yyyy" )
+
+// ---------- B) Top-5 jumps table ----------
+P1_MoM Change = AVERAGE ( Fact_Monthly_FX[official_mom_change_pct] )   // stored as a fraction, format as %
+P1_Origin = SELECTEDVALUE ( Fact_Monthly_FX[origin_official], "Mixed" )
+
+// ---------- C) Events (source: Dim_Event) ----------
+P1_Event Label =
+CALCULATE ( SELECTEDVALUE ( Dim_Event[event_name_en] ),
+    FILTER ( Dim_Event, Dim_Event[event_key] IN VALUES ( Fact_Monthly_FX[event_key] ) ) )
+
+P1_Event Marker = IF ( NOT ISBLANK ( [P1_Event Label] ), [P1_Official Rate] )
+
+// use as a visual-level filter  =1  on the events table (so it follows the year slicer)
+P1_Event In Range =
+VAR e = MAX ( Dim_Event[event_date] )
+RETURN IF ( e >= MIN ( Dim_Date[month_start] ) && e <= EOMONTH ( MAX ( Dim_Date[month_start] ), 0 ), 1, 0 )
+
+P1_Event Rate Change % =
+VAR b = SELECTEDVALUE ( Dim_Event[rate_before_egp_usd] )
+VAR a = SELECTEDVALUE ( Dim_Event[rate_after_egp_usd] )
+RETURN DIVIDE ( a - b, b )
+
+// ---------- D) Annual indicators (source: Fact_Indicators) ----------
+// CPI inflation (latest calendar year available)
+P1_Latest CPI Year =
+VAR t = FILTER ( ALL ( Fact_Indicators ), RELATED ( Dim_Indicator[indicator_code] ) = "CPI_INFL_AVG" )
+RETURN MAXX ( t, RELATED ( Dim_Period[ref_year] ) )
+
+P1_Latest CPI =
+CALCULATE ( SUM ( Fact_Indicators[value] ),
+    Dim_Indicator[indicator_code] = "CPI_INFL_AVG", Dim_Period[period_key] = "CY" & [P1_Latest CPI Year] )
+
+// Net international reserves (year-end, USD bn)
+P1_Latest NIR Year =
+VAR t = FILTER ( ALL ( Fact_Indicators ), RELATED ( Dim_Indicator[indicator_code] ) = "NIR_EOP_USD_BN" )
+RETURN MAXX ( t, RELATED ( Dim_Period[ref_year] ) )
+
+P1_Latest NIR =
+CALCULATE ( SUM ( Fact_Indicators[value] ),
+    Dim_Indicator[indicator_code] = "NIR_EOP_USD_BN", Dim_Period[period_key] = "CY" & [P1_Latest NIR Year] )
+
+// US dollar share of global reserves (Section "Why the dollar?")
+P1_USD Share Year =
+VAR t = FILTER ( ALL ( Fact_Indicators ), RELATED ( Dim_Indicator[indicator_code] ) = "USD_SHARE_RESERVES" )
+RETURN MAXX ( t, RELATED ( Dim_Period[ref_year] ) )
+
+P1_USD Share First Year =
+VAR t = FILTER ( ALL ( Fact_Indicators ), RELATED ( Dim_Indicator[indicator_code] ) = "USD_SHARE_RESERVES" )
+RETURN MINX ( t, RELATED ( Dim_Period[ref_year] ) )
+
+P1_USD Share Latest =
+CALCULATE ( SUM ( Fact_Indicators[value] ),
+    Dim_Indicator[indicator_code] = "USD_SHARE_RESERVES", Dim_Period[period_key] = "CY" & [P1_USD Share Year] )
+
+P1_USD Share First =
+CALCULATE ( SUM ( Fact_Indicators[value] ),
+    Dim_Indicator[indicator_code] = "USD_SHARE_RESERVES", Dim_Period[period_key] = "CY" & [P1_USD Share First Year] )
+
+P1_USD Share Change pp = [P1_USD Share Latest] - [P1_USD Share First]
+
+// annual combo chart (follows the year slicer through Dim_Date[year])
+P1_Avg Rate Annual =
+VAR y = MAX ( Dim_Period[ref_year] )
+RETURN IF ( y >= MIN ( Dim_Date[year] ) && y <= MAX ( Dim_Date[year] ),
+    CALCULATE ( SUM ( Fact_Indicators[value] ), Dim_Indicator[indicator_code] = "EGP_USD_AVG" ) )
+
+P1_CPI Annual =
+VAR y = MAX ( Dim_Period[ref_year] )
+RETURN IF ( y >= MIN ( Dim_Date[year] ) && y <= MAX ( Dim_Date[year] ),
+    CALCULATE ( SUM ( Fact_Indicators[value] ), Dim_Indicator[indicator_code] = "CPI_INFL_AVG" ) )
+
+P1_USD Share Annual =
+CALCULATE ( SUM ( Fact_Indicators[value] ), Dim_Indicator[indicator_code] = "USD_SHARE_RESERVES" )
+
+// ---------- E) Dollar converter card (What-if parameter) ----------
+// Create first:  Modeling > New parameter > Numeric range
+//   Name: USD Amount | Data type: Whole number | Min 100 | Max 10000 | Increment 100 | Default 1000 | Add slicer
+// It creates the table 'USD Amount' (column 'USD Amount'). Use the measures below.
+P1_USD Amount = SELECTEDVALUE ( 'USD Amount'[USD Amount], 1000 )
+P1_EGP Now = [P1_USD Amount] * [P1_Latest Rate]
+P1_EGP At First = [P1_USD Amount] * [P1_First Rate]
+P1_EGP Difference = [P1_EGP Now] - [P1_EGP At First]
+
+P1_Converter Text =
+"$" & FORMAT ( [P1_USD Amount], "#,0" ) & " = " & FORMAT ( [P1_EGP Now], "#,0" ) & " EGP"
+    & "   (was " & FORMAT ( [P1_EGP At First], "#,0" ) & " EGP in " & FORMAT ( MIN ( Fact_Monthly_FX[month_start] ), "mmm yyyy" ) & ")"

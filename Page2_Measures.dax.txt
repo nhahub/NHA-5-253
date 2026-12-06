@@ -1,0 +1,58 @@
+// Page 2 (Drivers) measures. Create each one with: Home > New measure (or paste in the Measures table).
+// Keep them in the _Measures table. All of them read Fact_Indicators through Dim_Indicator and Dim_Period.
+
+// ---------- Base measures (used by charts) ----------
+P2_Reserves = CALCULATE(SUM(Fact_Indicators[value]), Dim_Indicator[indicator_code] = "NIR_EOP_USD_BN")
+
+P2_Rate YE = CALCULATE(SUM(Fact_Indicators[value]), Dim_Indicator[indicator_code] = "EGP_USD_EOP")
+
+P2_Remittances = CALCULATE(SUM(Fact_Indicators[value]), Dim_Indicator[indicator_code] = "REMIT_USD_BN")
+
+P2_Tourism = CALCULATE(SUM(Fact_Indicators[value]), Dim_Indicator[indicator_code] = "TOURISM_USD_BN")
+
+P2_Suez = CALCULATE(SUM(Fact_Indicators[value]), Dim_Indicator[indicator_code] = "SUEZ_USD_BN")
+
+P2_Total Inflows = [P2_Remittances] + [P2_Tourism] + [P2_Suez]
+
+P2_Debt = CALCULATE(SUM(Fact_Indicators[value]), Dim_Indicator[indicator_code] = "EXT_DEBT_USD_BN")
+
+P2_FDI = CALCULATE(SUM(Fact_Indicators[value]), Dim_Indicator[indicator_code] = "FDI_NET_USD_BN")
+
+P2_GDP = CALCULATE(SUM(Fact_Indicators[value]), Dim_Indicator[indicator_code] = "GDP_USD_BN")
+
+// Approximate: debt (fiscal year ending June) divided by GDP of the same year number (calendar year)
+P2_Debt % GDP = DIVIDE([P2_Debt], [P2_GDP])
+
+// ---------- Helpers ----------
+P2_Latest Year = MAXX(Fact_Indicators, RELATED(Dim_Period[ref_year]))
+
+P2_Reserves YoY =
+VAR y = MAX(Dim_Period[ref_year])
+VAR prev = CALCULATE([P2_Reserves], Dim_Period[ref_year] = y - 1)
+RETURN IF(ISBLANK(prev) || ISBLANK([P2_Reserves]), BLANK(), [P2_Reserves] - prev)
+
+// ---------- Card measures ----------
+P2_Reserves Latest =
+VAR y = [P2_Latest Year]
+RETURN CALCULATE([P2_Reserves], Dim_Period[ref_year] = y)
+
+P2_Worst Reserves Drop = MINX(VALUES(Dim_Period[ref_year]), [P2_Reserves YoY])
+
+P2_Inflows Latest =
+VAR y = [P2_Latest Year]
+RETURN CALCULATE([P2_Total Inflows], Dim_Period[ref_year] = y)
+
+P2_Suez vs Peak =
+VAR y = [P2_Latest Year]
+VAR latest = CALCULATE([P2_Suez], Dim_Period[ref_year] = y)
+VAR peak = MAXX(VALUES(Dim_Period[ref_year]), [P2_Suez])
+RETURN DIVIDE(latest, peak) - 1
+
+P2_Debt Latest =
+VAR y = [P2_Latest Year]
+RETURN CALCULATE([P2_Debt], Dim_Period[ref_year] = y)
+
+// ---------- Format ----------
+// P2_Reserves Latest, P2_Worst Reserves Drop, P2_Inflows Latest, P2_Debt Latest: Decimal, 1 place
+// P2_Suez vs Peak, P2_Debt % GDP: Percentage, 1 place
+// P2_Reserves YoY: not shown on the page, only used by the card above
